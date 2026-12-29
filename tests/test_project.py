@@ -1,5 +1,6 @@
-from datetime import date, timedelta
+from datetime import date
 import json
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -14,7 +15,8 @@ from src.data_processor import (
     title_mentions_ulcerative_colitis,
 )
 from src.exporter import build_commercial_summary, write_outputs
-from src.ranking import rank_industry_sponsors, rank_sponsors
+from src.ranking import rank_industry_sponsors, rank_sponsors, score_sponsor
+from src.snapshot_validation import validate_snapshot_files
 
 
 def test_condition_variants_and_reject_unrelated():
@@ -22,6 +24,7 @@ def test_condition_variants_and_reject_unrelated():
     assert is_ulcerative_colitis(["Colitis, Ulcerative"])
     assert not is_ulcerative_colitis(["Crohn Disease"])
     assert not is_ulcerative_colitis(["Colitis"])
+    assert not is_ulcerative_colitis(["Non-ulcerative colitis"])
     assert not is_ulcerative_colitis([])
 
 
@@ -122,11 +125,23 @@ def test_aggregation_and_ranking_explanations_and_industry_view(make_study):
     assert len(industry) == 1
     assert industry[0]["rank"] == 1
     assert industry[0]["sponsor_name"] == "Example Pharma"
-    assert industry[0]["commercial_relevance_score"] == 15.0
+    assert industry[0]["other_active_trial_count"] == 1
+    # 2/10*30 (6.0) + 1/4*35 (8.75) + 1/4*25 (6.25) + 2/5*10 (4.0) = 25.0
+    assert industry[0]["research_priority_score"] == 25.0
+    assert industry[0]["portfolio_size_band"] == "Small (1–2 trials)"
+    assert industry[0]["recruiting_pipeline_score"] == 8.75
+    assert industry[0]["other_active_pipeline_score"] == 6.25
     assert industry[0]["combined_phase_1_2_count"] == 1
+    assert trials[0]["study_start_date"] == "2024-01-01"
     assert "1 Phase 2-only" in industry[0]["ranking_reason"]
-    assert "1 recruiting" in industry[0]["ranking_reason"]
+    assert "1 recruiting, 1 other active" in industry[0]["ranking_reason"]
     assert "record freshness" in industry[0]["ranking_reason"]
+    assert "do not establish purchasing intent" in industry[0]["ranking_reason"]
+    # Same formula applied to both rankings (no flat INDUSTRY bonus).
+    uni = next(x for x in overall if x["sponsor_name"] == "University")
+    ind_in_overall = next(x for x in overall if x["sponsor_name"] == "Example Pharma")
+    assert uni["research_priority_score"] == 13.75  # 3.0 + 8.75 + 0 + 2.0
+    assert ind_in_overall["research_priority_score"] == industry[0]["research_priority_score"]
 
 
 def test_ranking_handles_ties_deterministically(make_study):
@@ -182,6 +197,62 @@ def test_pagination_raises_on_incomplete_retrieval():
         fetch_all_studies(session=FakeSession(), page_size=10)
 
 
+def test_pagination_raises_on_repeated_token_and_non_dict_payload():
+    class RepeatedTokenSession:
+        def get(self, *args, **kwargs):
+            class R:
+                def raise_for_status(self): pass
+                def json(self): return {"totalCount": 2, "studies": [{"id": 1}], "nextPageToken": "loop"}
+            return R()
+
+    with pytest.raises(RuntimeError, match="repeated page token"):
+        fetch_all_studies(session=RepeatedTokenSession(), page_size=1)
+
+    class BadPayloadSession:
+        def get(self, *args, **kwargs):
+            class R:
+                def raise_for_status(self): pass
+                def json(self): return ["not", "an", "object"]
+            return R()
+
+    with pytest.raises(ValueError, match="not an object"):
+        fetch_all_studies(session=BadPayloadSession(), page_size=1)
+
+
+def test_malformed_records_and_whitespace_fields_handled_safely(make_study):
+    bad_studies = [
+        None,
+        "not-a-dict",
+        {"protocolSection": {"identificationModule": {"nctId": "   "}}},
+        {"protocolSection": {
+            "identificationModule": {"nctId": "nct00000099"},
+            "conditionsModule": {"conditions": "Ulcerative Colitis"},  # wrong type (str not list)
+            "designModule": {"phases": ["PHASE2"]},
+        }},
+        make_study("  nct00000100 ", sponsor="   ", sponsor_class="  "),
+    ]
+    trials, audit, stats = process_studies(bad_studies)
+    assert len(trials) == 1
+    assert trials[0]["nct_id"] == "NCT00000100"
+    assert trials[0]["lead_sponsor_name"] == "Unknown sponsor"
+    assert trials[0]["lead_sponsor_class"] == "UNKNOWN"
+    assert stats["rejected_missing_nct_id"] == 3
+    assert stats["rejected_condition"] == 1
+    assert len(audit) == 4
+
+
+def test_pagination_raises_on_unexpected_extra_records():
+    class ExtraSession:
+        def get(self, *args, **kwargs):
+            class R:
+                def raise_for_status(self): pass
+                def json(self): return {"totalCount": 1, "studies": [{"id": 1}, {"id": 2}]}
+            return R()
+
+    with pytest.raises(RuntimeError, match="Incomplete API retrieval"):
+        fetch_all_studies(session=ExtraSession(), page_size=10)
+
+
 def test_future_date_does_not_gain_recent_points(make_study):
     trials, _, _ = process_studies([
         make_study("NCT00000051", update="2027-01-01")
@@ -199,14 +270,17 @@ def test_commercial_summary_is_evidence_backed(make_study):
     summary = build_commercial_summary(ranked)
     assert "Small Bio" in summary
     assert "NCT00000061" in summary
-    assert "does not establish purchasing intent" in summary
-    assert "largest qualifying trial portfolios" in summary
+    assert "does **not** establish purchasing intent" in summary
+    assert "Largest qualifying trial portfolios" in summary
+    assert "A. Registry facts" in summary
+    assert "B. Derived metrics" in summary
+    assert "C. Commercial hypotheses" in summary
 
 
-def test_write_outputs_creates_all_six_outputs(tmp_path, make_study):
+def test_write_outputs_creates_expected_outputs(tmp_path, make_study):
     raw = [
         make_study("NCT00000071", sponsor="Example Pharma"),
-        make_study("NCT00000072", conditions=["Crohn Disease"], sponsor="Excluded Pharma"),
+        make_study("NCT00000072", conditions=["Inflammatory Bowel Diseases"], sponsor="Excluded Pharma", title="Ulcerative colitis research study"),
     ]
     trials, excluded, stats = process_studies(raw)
     aggregates = aggregate_by_sponsor(trials)
@@ -222,13 +296,16 @@ def test_write_outputs_creates_all_six_outputs(tmp_path, make_study):
     )
     assert set(paths) == {
         "ranked_sponsors", "industry_ranked_sponsors", "qualifying_trials",
-        "excluded_trials_audit", "commercial_summary", "run_metadata",
+        "excluded_trials_audit", "manual_review_candidates", "commercial_summary", "run_metadata",
     }
     for path in paths.values():
         assert (tmp_path / "output" / PathLikeName(path)).exists()
     excluded_df = pd.read_csv(paths["excluded_trials_audit"])
     assert excluded_df.loc[0, "nct_id"] == "NCT00000072"
     assert "title_mentions_ulcerative_colitis" in excluded_df.columns
+    review_df = pd.read_csv(paths["manual_review_candidates"])
+    assert review_df.loc[0, "nct_id"] == "NCT00000072"
+    assert "not included in the primary results" in review_df.loc[0, "review_note"]
     summary = (tmp_path / "output" / "commercial_summary.md").read_text()
     assert "NCT00000071" in summary
     metadata = json.loads((tmp_path / "output" / "run_metadata.json").read_text())
@@ -236,5 +313,112 @@ def test_write_outputs_creates_all_six_outputs(tmp_path, make_study):
 
 
 def PathLikeName(path: str) -> str:
-    # Keep this helper deliberately simple for cross-platform tests.
-    return str(path).split("/")[-1]
+    return Path(path).name
+
+
+def test_research_priority_score_non_overlapping_and_capped():
+    one_trial = score_sponsor({
+        "sponsor_name": "Small Bio",
+        "sponsor_class": "INDUSTRY",
+        "trial_count": 1,
+        "active_trial_count": 1,
+        "recruiting_trial_count": 1,
+        "other_active_trial_count": 0,
+        "recently_updated_trial_count": 1,
+        "latest_update_date": "2026-12-01",
+    })
+    larger_portfolio = score_sponsor({
+        "sponsor_name": "Large Pharma",
+        "sponsor_class": "INDUSTRY",
+        "trial_count": 10,
+        "active_trial_count": 8,
+        "recruiting_trial_count": 4,
+        "other_active_trial_count": 4,
+        "recently_updated_trial_count": 5,
+        "latest_update_date": "2026-12-01",
+    })
+    academic_identical = score_sponsor({
+        "sponsor_name": "Academic Center",
+        "sponsor_class": "OTHER",
+        "trial_count": 1,
+        "active_trial_count": 1,
+        "recruiting_trial_count": 1,
+        "other_active_trial_count": 0,
+        "recently_updated_trial_count": 1,
+        "latest_update_date": "2026-12-01",
+    })
+    # 1/10*30 (3.0) + 1/4*35 (8.75) + 0 + 1/5*10 (2.0) = 13.75
+    assert one_trial["research_priority_score"] == 13.75
+    assert academic_identical["research_priority_score"] == one_trial["research_priority_score"]
+    assert larger_portfolio["research_priority_score"] == 100.0
+    assert larger_portfolio["trial_volume_score"] == 30.0
+    assert larger_portfolio["recruiting_pipeline_score"] == 35.0
+    assert larger_portfolio["other_active_pipeline_score"] == 25.0
+    assert larger_portfolio["recent_registry_update_score"] == 10.0
+
+
+def test_score_rejects_inconsistent_pipeline_counts():
+    with pytest.raises(ValueError, match="recruiting <= active <= total"):
+        score_sponsor({
+            "sponsor_name": "Invalid Pharma",
+            "sponsor_class": "INDUSTRY",
+            "trial_count": 2,
+            "active_trial_count": 1,
+            "recruiting_trial_count": 2,
+            "recently_updated_trial_count": 1,
+            "latest_update_date": "2026-12-01",
+        })
+    with pytest.raises(ValueError, match="other_active_trial_count"):
+        score_sponsor({
+            "sponsor_name": "Invalid Pharma",
+            "sponsor_class": "INDUSTRY",
+            "trial_count": 3,
+            "active_trial_count": 2,
+            "recruiting_trial_count": 1,
+            "other_active_trial_count": 2,
+            "recently_updated_trial_count": 1,
+            "latest_update_date": "2026-12-01",
+        })
+
+
+def test_phase_classification_other_combined():
+    assert classify_phase(["PHASE2", "PHASE4"]) == "Other combined Phase 2 study (Phase 2 + Phase 4)"
+
+
+def test_snapshot_validator_checks_exported_outputs(tmp_path, make_study):
+    raw = [
+        make_study("NCT00000081", sponsor="Example Pharma", status="RECRUITING"),
+        make_study(
+            "NCT00000082",
+            conditions=["Inflammatory Bowel Diseases"],
+            sponsor="Review Pharma",
+            title="Ulcerative colitis study requiring manual review",
+        ),
+    ]
+    trials, excluded, stats = process_studies(raw)
+    aggregates = aggregate_by_sponsor(trials)
+    overall = rank_sponsors(aggregates)
+    industry = rank_industry_sponsors(aggregates)
+    write_outputs(
+        trials=trials,
+        excluded_trials=excluded,
+        ranked_sponsors=overall,
+        industry_ranked_sponsors=industry,
+        run_metadata={
+            "scoring_reference_date": date.today().isoformat(),
+            "api_data_timestamp": "test-fixture",
+            "fetch": {"api_total_count": 2, "records_retrieved": 2},
+            "processing": stats,
+            "counts": {
+                "qualifying_trials": 1,
+                "excluded_records_audited": 1,
+                "unique_lead_sponsors": 1,
+                "industry_sponsors": 1,
+            },
+        },
+        output_dir=tmp_path / "output",
+    )
+    result = validate_snapshot_files(tmp_path / "output")
+    assert result["checks_failed"] == 0
+    assert result["manual_review_candidates"] == 1
+    assert (tmp_path / "output" / "data_quality_report.md").is_file()

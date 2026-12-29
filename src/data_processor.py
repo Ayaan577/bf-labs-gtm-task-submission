@@ -34,17 +34,26 @@ def _normalise_condition(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", value.casefold()).strip()
 
 
+_UC_PATTERN = re.compile(r"\b(?:ulcerative colitis|colitis ulcerative)\b")
+_NON_UC_PATTERN = re.compile(r"\bnon ulcerative colitis\b")
+
+
+def _matches_ulcerative_colitis(text: str) -> bool:
+    normalised = _normalise_condition(text)
+    return bool(_UC_PATTERN.search(normalised)) and not bool(_NON_UC_PATTERN.search(normalised))
+
+
+def _as_list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
 def is_ulcerative_colitis(conditions: list[str] | None) -> bool:
     """Require a listed condition to explicitly name ulcerative colitis.
 
     The word-order variation 'Colitis, Ulcerative' is supported. Trial titles
     and descriptions are deliberately not used for qualification.
     """
-    for condition in conditions or []:
-        normalised = _normalise_condition(str(condition))
-        if "ulcerative colitis" in normalised or "colitis ulcerative" in normalised:
-            return True
-    return False
+    return any(_matches_ulcerative_colitis(str(condition)) for condition in _as_list(conditions))
 
 
 def classify_phase(phases: list[str] | None) -> str:
@@ -69,19 +78,32 @@ def classify_phase(phases: list[str] | None) -> str:
 
 
 def _study_sections(study: dict[str, Any]) -> tuple[dict[str, Any], ...]:
-    protocol = study.get("protocolSection") or {}
-    return (
-        protocol.get("identificationModule") or {},
-        protocol.get("conditionsModule") or {},
-        protocol.get("designModule") or {},
-        protocol.get("sponsorCollaboratorsModule") or {},
-        protocol.get("statusModule") or {},
+    if not isinstance(study, dict):
+        return {}, {}, {}, {}, {}
+    protocol = study.get("protocolSection")
+    if not isinstance(protocol, dict):
+        protocol = {}
+    return tuple(
+        protocol.get(key) if isinstance(protocol.get(key), dict) else {}
+        for key in (
+            "identificationModule",
+            "conditionsModule",
+            "designModule",
+            "sponsorCollaboratorsModule",
+            "statusModule",
+        )
     )
 
 
 def _last_update_value(status_module: dict[str, Any]) -> str:
     """Read the API v2 DateStruct field; support no legacy fallback silently."""
-    return str((status_module.get("lastUpdatePostDateStruct") or {}).get("date") or "")
+    struct = status_module.get("lastUpdatePostDateStruct")
+    return str(struct.get("date") or "") if isinstance(struct, dict) else ""
+
+
+def _date_struct_value(status_module: dict[str, Any], key: str) -> str:
+    struct = status_module.get(key)
+    return str(struct.get("date") or "") if isinstance(struct, dict) else ""
 
 
 def title_mentions_ulcerative_colitis(title: str | None) -> bool:
@@ -90,19 +112,15 @@ def title_mentions_ulcerative_colitis(title: str | None) -> bool:
     This is an audit aid only. Titles never override the strict listed-condition
     rule used to include a study in the primary analysis.
     """
-    normalised = _normalise_condition(title or "")
-    return (
-        "ulcerative colitis" in normalised
-        or "colitis ulcerative" in normalised
-    )
+    return _matches_ulcerative_colitis(title or "")
 
 
-def _audit_row(study: dict[str, Any], reason: str) -> dict[str, Any]:
+def _audit_row(study: Any, reason: str) -> dict[str, Any]:
     identification, conditions_module, design_module, sponsor_module, status_module = _study_sections(study)
-    nct_id = identification.get("nctId") or ""
-    lead_sponsor = sponsor_module.get("leadSponsor") or {}
-    conditions = conditions_module.get("conditions") or []
-    phases = design_module.get("phases") or []
+    nct_id = str(identification.get("nctId") or "").strip().upper()
+    lead_sponsor = sponsor_module.get("leadSponsor") if isinstance(sponsor_module.get("leadSponsor"), dict) else {}
+    conditions = _as_list(conditions_module.get("conditions"))
+    phases = _as_list(design_module.get("phases"))
     last_update = _last_update_value(status_module)
     title = identification.get("briefTitle") or identification.get("officialTitle") or "Untitled study"
     return {
@@ -112,9 +130,9 @@ def _audit_row(study: dict[str, Any], reason: str) -> dict[str, Any]:
         "study_url": f"https://clinicaltrials.gov/study/{nct_id}" if nct_id else "",
         "listed_conditions": "; ".join(str(c) for c in conditions),
         "phases": ", ".join(str(p) for p in phases),
-        "lead_sponsor_name": (lead_sponsor.get("name") or "Unknown sponsor").strip(),
-        "lead_sponsor_class": (lead_sponsor.get("class") or "UNKNOWN").upper().strip(),
-        "overall_status": (status_module.get("overallStatus") or "UNKNOWN").upper().strip(),
+        "lead_sponsor_name": str(lead_sponsor.get("name") or "").strip() or "Unknown sponsor",
+        "lead_sponsor_class": str(lead_sponsor.get("class") or "").strip().upper() or "UNKNOWN",
+        "overall_status": str(status_module.get("overallStatus") or "").strip().upper() or "UNKNOWN",
         "last_update_posted_date": last_update,
         "rejection_reason": reason,
     }
@@ -123,22 +141,22 @@ def _audit_row(study: dict[str, Any], reason: str) -> dict[str, Any]:
 def parse_study(study: dict[str, Any], today: date | None = None) -> dict[str, Any] | None:
     """Flatten a qualifying raw API study into a consistent record."""
     identification, conditions_module, design_module, sponsor_module, status_module = _study_sections(study)
-    nct_id = identification.get("nctId")
+    nct_id = str(identification.get("nctId") or "").strip().upper()
     if not nct_id:
         return None
 
-    conditions = conditions_module.get("conditions") or []
+    conditions = _as_list(conditions_module.get("conditions"))
     if not is_ulcerative_colitis(conditions):
         return None
 
-    phases = design_module.get("phases") or []
+    phases = _as_list(design_module.get("phases"))
     normalised_phases = [str(phase).upper().strip() for phase in phases if phase]
     if "PHASE2" not in normalised_phases:
         return None
 
-    lead_sponsor = sponsor_module.get("leadSponsor") or {}
-    sponsor_name = (lead_sponsor.get("name") or "Unknown sponsor").strip()
-    sponsor_class = (lead_sponsor.get("class") or "UNKNOWN").upper().strip()
+    lead_sponsor = sponsor_module.get("leadSponsor") if isinstance(sponsor_module.get("leadSponsor"), dict) else {}
+    sponsor_name = str(lead_sponsor.get("name") or "").strip() or "Unknown sponsor"
+    sponsor_class = str(lead_sponsor.get("class") or "").strip().upper() or "UNKNOWN"
 
     last_update = _last_update_value(status_module)
     last_update_date = parse_registry_date(last_update)
@@ -149,11 +167,11 @@ def parse_study(study: dict[str, Any], today: date | None = None) -> dict[str, A
     )
     is_future_update = bool(last_update_date and last_update_date > reference_date)
 
-    overall_status = (status_module.get("overallStatus") or "UNKNOWN").upper().strip()
+    overall_status = str(status_module.get("overallStatus") or "").strip().upper() or "UNKNOWN"
     phase_classification = classify_phase(normalised_phases)
 
     return {
-        "nct_id": str(nct_id),
+        "nct_id": nct_id,
         "brief_title": identification.get("briefTitle") or identification.get("officialTitle") or "Untitled study",
         "study_url": f"https://clinicaltrials.gov/study/{nct_id}",
         "conditions": "; ".join(str(c) for c in conditions),
@@ -170,8 +188,9 @@ def parse_study(study: dict[str, Any], today: date | None = None) -> dict[str, A
         "has_valid_update_date": last_update_date is not None,
         "recently_updated_within_730_days": recently_updated,
         "future_update_date": is_future_update,
-        "study_start_date": (status_module.get("studyStartDateStruct") or {}).get("date", ""),
-        "primary_completion_date": (status_module.get("primaryCompletionDateStruct") or {}).get("date", ""),
+        # API v2 uses startDateStruct (not legacy studyStartDateStruct).
+        "study_start_date": _date_struct_value(status_module, "startDateStruct"),
+        "primary_completion_date": _date_struct_value(status_module, "primaryCompletionDateStruct"),
     }
 
 
@@ -209,14 +228,14 @@ def process_studies(
 
     for study in studies:
         identification, conditions_module, design_module, _, _ = _study_sections(study)
-        nct_id = identification.get("nctId")
+        nct_id = str(identification.get("nctId") or "").strip().upper()
 
         if not nct_id:
             stats["rejected_missing_nct_id"] += 1
             audit.append(_audit_row(study, "Missing NCT ID."))
             continue
 
-        conditions = conditions_module.get("conditions") or []
+        conditions = _as_list(conditions_module.get("conditions"))
         if not is_ulcerative_colitis(conditions):
             stats["rejected_condition"] += 1
             audit.append(_audit_row(
@@ -225,7 +244,7 @@ def process_studies(
             ))
             continue
 
-        phases = design_module.get("phases") or []
+        phases = _as_list(design_module.get("phases"))
         phase_set = {str(p).upper().strip() for p in phases if p}
         if "PHASE2" not in phase_set:
             stats["rejected_phase"] += 1
@@ -238,9 +257,9 @@ def process_studies(
             audit.append(_audit_row(study, "Record could not be parsed after validation."))
             continue
 
-        existing_entry = candidates.get(str(nct_id))
+        existing_entry = candidates.get(nct_id)
         if existing_entry is None:
-            candidates[str(nct_id)] = (parsed, study)
+            candidates[nct_id] = (parsed, study)
             continue
 
         stats["duplicates_removed"] += 1
@@ -252,7 +271,7 @@ def process_studies(
                 existing_raw,
                 "Duplicate NCT ID; this older qualifying record was superseded by a record with a newer registry update date.",
             ))
-            candidates[str(nct_id)] = (parsed, study)
+            candidates[nct_id] = (parsed, study)
             stats["duplicate_records_replaced_by_newer_update"] += 1
         else:
             audit.append(_audit_row(
@@ -296,6 +315,7 @@ def aggregate_by_sponsor(trials: list[dict[str, Any]]) -> list[dict[str, Any]]:
         active_count = sum(bool(t.get("is_active")) for t in sponsor_trials)
         recent_count = sum(bool(t.get("recently_updated_within_730_days")) for t in sponsor_trials)
         recruiting_count = sum(bool(t.get("is_recruiting")) for t in sponsor_trials)
+        other_active_count = active_count - recruiting_count
         phase2_only_count = sum(t["phase_classification"] == "Phase 2 only" for t in sponsor_trials)
         phase12_count = sum(t["phase_classification"] == "Combined Phase 1/2" for t in sponsor_trials)
         phase23_count = sum(t["phase_classification"] == "Combined Phase 2/3" for t in sponsor_trials)
@@ -310,6 +330,7 @@ def aggregate_by_sponsor(trials: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "trial_count": trial_count,
             "active_trial_count": active_count,
             "recruiting_trial_count": recruiting_count,
+            "other_active_trial_count": other_active_count,
             "recently_updated_trial_count": recent_count,
             "latest_update_date": latest_update,
             "nct_ids": "; ".join(sorted(t["nct_id"] for t in sponsor_trials)),

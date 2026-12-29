@@ -23,7 +23,7 @@ def make_study():
             update = date.today().isoformat()
         status_module = {
             "overallStatus": status,
-            "studyStartDateStruct": {"date": "2024-01-01"},
+            "startDateStruct": {"date": "2024-01-01"},
             "primaryCompletionDateStruct": {"date": "2025-01-01"},
         }
         if update is not None:

@@ -1,4 +1,4 @@
-"""Project settings and transparent sponsor-priority scoring weights."""
+"""Project settings and transparent sponsor-research scoring weights."""
 
 API_BASE_URL = "https://clinicaltrials.gov/api/v2"
 STUDIES_ENDPOINT = f"{API_BASE_URL}/studies"
@@ -17,13 +17,23 @@ ACTIVE_STATUSES = {
     "ENROLLING_BY_INVITATION",
     "ACTIVE_NOT_RECRUITING",
 }
+OTHER_ACTIVE_STATUSES = ACTIVE_STATUSES - {"RECRUITING"}
 
-# A 100-point prioritisation heuristic, not a purchase-probability model.
+# Transparent desk-research prioritisation heuristic, not a purchase-probability model.
+# Recruiting and other-active counts are mutually exclusive so active trials are not double-counted.
+# Sponsor class is used to segment the industry-only view rather than awarding flat bonus points.
 WEIGHTS = {
-    "trial_volume": 40.0,
-    "active_pipeline": 25.0,
-    "recent_registry_update": 20.0,
-    "commercial_relevance": 15.0,
+    "trial_volume": 30.0,
+    "recruiting_pipeline": 35.0,
+    "other_active_pipeline": 25.0,
+    "recent_registry_update": 10.0,
+}
+
+SCORE_CAPS = {
+    "trial_volume_trials": 10,
+    "recruiting_pipeline_trials": 4,
+    "other_active_pipeline_trials": 4,
+    "recent_registry_update_trials": 5,
 }
 
 assert abs(sum(WEIGHTS.values()) - 100.0) < 1e-9, "Ranking weights must sum to 100."

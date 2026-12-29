@@ -1,126 +1,198 @@
 # Clinical Trial Sponsor Intelligence
 
-A Python project for the BF Labs GTM Engineering Associate application task. It retrieves Phase 2 ulcerative-colitis trial records from the official ClinicalTrials.gov API v2, validates the records, aggregates by lead sponsor, and creates transparent sponsor-priority rankings.
+A reproducible Python pipeline that retrieves Phase 2 ulcerative-colitis studies from the official ClinicalTrials.gov API v2, validates and qualifies records, groups studies by lead sponsor, calculates transparent sponsor research-priority rankings, and exports CSV and Markdown research artifacts.
 
-## What it does
+This project supports GTM desk research. It does **not** identify verified buyers, budgets, software stacks, or purchasing intent.
 
-1. Searches the ClinicalTrials.gov v2 `/studies` endpoint using `query.cond=ulcerative colitis` and the ClinicalTrials.gov Phase 2 filter.
-2. Follows `nextPageToken` until no token remains and checks the retrieved count against the API's `totalCount`.
-3. Validates the listed conditions and confirms that the phase array contains `PHASE2`.
-4. Creates an audit row for every excluded or superseded record, with the reason and source identifiers.
-5. Validates records before deduplication. For duplicate qualifying NCT IDs, it retains the record with the newest valid registry update date; ties retain the first record.
-6. Uses the lead sponsor only. Collaborators are not counted as separate sponsors.
-7. Aggregates trial counts, active and recruiting statuses, registry-update freshness, and phase mix by lead sponsor.
-8. Creates an overall ranking and a separate industry-only ranking using the same score formula.
-9. Produces a commercial research summary with NCT IDs so findings can be checked against source records.
+## Business problem and purpose
 
-## Data source and documentation
+Outbound and account-research teams targeting clinical-stage drug developers need a current, auditable view of which sponsors are actively running Phase 2 trials in a specific indication—without manually clicking through hundreds of registry pages or mixing academic studies with commercial accounts. This pipeline turns raw ClinicalTrials.gov API v2 records into:
 
-- API endpoint: https://clinicaltrials.gov/api/v2/studies
-- API documentation: https://clinicaltrials.gov/data-api/learn-about-api
-- Study data structure: https://clinicaltrials.gov/data-api/about-api/study-data-structure
-- API version/data timestamp endpoint: https://clinicaltrials.gov/api/v2/version
-- Last update date: `protocolSection.statusModule.lastUpdatePostDateStruct.date`.
+1. A reproducible, audited dataset of qualifying Phase 2 ulcerative-colitis trials.
+2. An overall ranking across all sponsor types and a separate **industry-only** commercial research shortlist using the exact same scoring formula.
+3. Full audit trails for excluded records, manual-review candidates, and direct registry verification.
 
-No API key is required. Registry data is supplied and maintained by study sponsors or responsible parties and may be incomplete, delayed, or stale.
+## Live snapshot summary
 
-## Filtering and phase inclusion
+The current committed snapshot was retrieved on **29 December 2026** (ClinicalTrials.gov data timestamp: `2026-12-28T10:00:05`, API version `2.0.5`).
 
-The API condition query is broad. Local qualification requires at least one listed condition to explicitly contain `ulcerative colitis` or the word-order variation `colitis, ulcerative`. Titles and descriptions are not used to qualify a trial.
+| Metric | Result |
+|---|---:|
+| API `totalCount` / records retrieved | 385 / 385 (1 page, `pageSize=1000`) |
+| Qualifying Phase 2 ulcerative-colitis trials | 360 (281 Phase 2-only, 44 Phase 1/2, 35 Phase 2/3) |
+| Excluded records audited | 25 |
+| Manual-review candidates (title mentions UC, condition does not) | 14 (0 `INDUSTRY`) |
+| Unique lead sponsors | 234 |
+| Industry lead sponsors | 129 |
+| Trials with valid `last_update_date` | 360 / 360 |
+| Trials updated within 730 days of 2026-12-29 | 137 |
+| Trials with `study_start_date` populated | 359 / 360 |
+| Automated snapshot validation checks | 15 / 15 passed |
+| Qualifying NCT records independently verified vs API v2 | 12 / 12 exact matches |
 
-A study is included when its phase array contains `PHASE2`. The output distinguishes:
+> **Important:** These figures reflect the **29 December 2026** snapshot (not live future results). An earlier 16 December 2026 snapshot (384 retrieved, 359 qualifying) was replaced by this live retrieval. Rerun `python main.py` to refresh.
 
-- Phase 2 only
-- Combined Phase 1/2
-- Combined Phase 2/3
-- Other combined Phase 2 study
+## Data source and search criteria
 
-Combined-phase studies are included because their phase array contains `PHASE2`; they are not silently treated as standalone Phase 2 studies.
+- **Endpoint:** `https://clinicaltrials.gov/api/v2/studies` (no API key required)
+- **Version metadata:** `https://clinicaltrials.gov/api/v2/version`
+- **Documentation:** <https://clinicaltrials.gov/data-api/api>
+- **Parameters sent on every page:**
+  - `query.cond=ulcerative colitis`
+  - `filter.advanced=AREA[Phase]PHASE2`
+  - `pageSize=1000`
+  - `countTotal=true`
+  - `format=json`
 
-`excluded_trials_audit.csv` contains the NCT ID (when available), title, a `title_mentions_ulcerative_colitis` audit flag, listed conditions, phase, lead sponsor, status, last update, source URL, and reason for rejection or duplicate supersession. The title flag is a review aid only: it does not override the strict listed-condition rule and does not add a study to the primary analysis. This helps reviewers spot possible false negatives where a title names ulcerative colitis but the registry's listed condition is broader or different. In the included 16 December 2026 snapshot, 14 of the 25 audited exclusions have this title flag set and should be manually reviewed if broader sensitivity is desired.
+Dates extracted from `protocolSection.statusModule` use the API v2 struct fields: `lastUpdatePostDateStruct.date`, `startDateStruct.date`, and `primaryCompletionDateStruct.date`.
 
-## Sponsor aggregation
+## Qualification rules
 
-Only `leadSponsor.name` and `leadSponsor.class` are used. Collaborators are excluded. Name matching ignores case and repeated whitespace but does not merge subsidiaries, parent companies, abbreviations, or different legal entities. When one normalised name has inconsistent sponsor classes, it is marked `MIXED` and receives no industry points.
+1. **NCT ID required:** Records missing or blank on `nctId` are rejected and audited.
+2. **Condition rule (strict):** At least one entry in `conditionsModule.conditions` must match the word-boundary phrase `ulcerative colitis` or `colitis ulcerative` (excluding `non ulcerative colitis`). Trial titles and descriptions never override the listed-condition rule.
+   - Records excluded by condition whose titles mention ulcerative colitis are exported separately to `output/manual_review_candidates.csv` and reviewed individually in `output/registry_validation_report.md` (14 candidates: 7 confirmed qualifying saved separately in `output/manually_confirmed_uc_trials.csv`, 6 requiring further verification, 1 pouchitis non-qualifying; 0 `INDUSTRY` sponsors affected; all 14 remain excluded from the strict automated rankings).
+3. **Phase rule:** `designModule.phases` must contain `PHASE2`. Combined studies containing Phase 2 are **included** and explicitly tagged:
+   - `Phase 2 only` (`["PHASE2"]`) — 281 trials
+   - `Combined Phase 1/2` (`{"PHASE1", "PHASE2"}`) — 44 trials
+   - `Combined Phase 2/3` (`{"PHASE2", "PHASE3"}`) — 35 trials
+   - `Other combined Phase 2 study (...)` — 0 trials in this snapshot
+4. **Pagination & deduplication:** The API client follows every `nextPageToken`, rejects repeated tokens or malformed payloads, and raises `RuntimeError` if retrieved count does not exactly match `totalCount`. Validation runs before deduplication so an earlier non-qualifying duplicate cannot suppress a later qualifying record; duplicate qualifying NCT IDs keep the newest valid `last_update_date` (ties keep the first record).
 
-## Ranking methodology
+## Sponsor classification and ranking methodology
 
-The score is a 100-point commercial-priority heuristic. It is not a prediction of purchase intent, scientific quality, or clinical success.
+Lead sponsors are aggregated from `sponsorCollaboratorsModule.leadSponsor` (collaborators are not counted as separate sponsors, and subsidiaries are not merged to parent companies).
 
-| Component | Weight | Formula |
-|---|---:|---|
-| Trial volume | 40 | `min(trial_count / 4, 1) * 40` |
-| Active pipeline | 25 | `(active_trial_count / trial_count) * 25` |
-| Recent registry update | 20 | `(recently_updated_trial_count / trial_count) * 20` |
-| Commercial relevance | 15 | 15 if lead sponsor class is `INDUSTRY`, otherwise 0 |
+The `research_priority_score` (0–100) is a **transparent desk-research heuristic** configured in `src/config.py`. It applies the **exact same formula** to both `ranked_sponsors.csv` (all sponsor classes) and `industry_ranked_sponsors.csv` (filtered to `INDUSTRY`).
 
-Active statuses are `RECRUITING`, `NOT_YET_RECRUITING`, `ENROLLING_BY_INVITATION`, and `ACTIVE_NOT_RECRUITING`. Recruiting count is tracked separately and requires status exactly `RECRUITING`.
+| Component | Weight | Formula | Cap | Per-trial value |
+|---|---:|---|---:|---:|
+| Trial portfolio size | 30 | `min(trial_count / 10, 1) * 30` | 10 trials | 3.00 pts |
+| Recruiting pipeline | 35 | `min(recruiting_trial_count / 4, 1) * 35` | 4 trials | 8.75 pts |
+| Other active pipeline | 25 | `min(other_active_trial_count / 4, 1) * 25` | 4 trials | 6.25 pts |
+| Recent registry updates (730d) | 10 | `min(recently_updated_trial_count / 5, 1) * 10` | 5 trials | 2.00 pts |
+| **Total** | **100** | Sum of components, rounded to 2 dp | — | — |
 
-### Registry update recency is a data-freshness proxy
+Key design decisions (replacing an earlier 30/20/20/10/20 formula):
 
-The 20-point factor measures whether the registry's last-update date falls within the 730 days before the run's reference date. An update may be administrative or substantive. It does **not** prove that a trial progressed, that a sponsor has a new software need, or that it intends to buy BF Labs' product. The output and ranking explanation deliberately call this a *registry update* measure rather than general business activity.
+- **No active/recruiting double-counting:** `other_active_trial_count` covers `NOT_YET_RECRUITING`, `ENROLLING_BY_INVITATION`, and `ACTIVE_NOT_RECRUITING`, strictly excluding `RECRUITING`. (`active_trial_count = recruiting_trial_count + other_active_trial_count`.) `trial_volume` intentionally reflects total indication experience (historical + active).
+- **No flat `INDUSTRY` bonus:** Awarding +20 points solely for `sponsor_class == "INDUSTRY"` previously compressed the industry-only ranking and inflated inactive 1-trial companies in the overall ranking. Sponsor class is now used purely to segment commercial targets (`industry_ranked_sponsors.csv`) from academic/government sponsors (`ranked_sponsors.csv`).
+- **Capped update count instead of ratio:** A ratio (`recent / total`) previously gave a 1-trial sponsor with 1 updated inactive record a perfect 10/10 score while penalising broader portfolios. A capped count (cap 5) avoids small-sample inflation; registry update recency remains a **data-freshness proxy only**, not proof of trial progress or buying intent.
+- **Low saturation:** Across 129 industry sponsors in this snapshot, only 1 hits the volume cap (`Pfizer`, 10), 0 hit the recruiting cap (max industry: `Eli Lilly`, 3), 0 hit the other-active cap (max: 2), and 3 hit the recent-update cap (5).
+- **Deterministic tie-breaking:** `(-research_priority_score, -trial_count, -recruiting_trial_count, -active_trial_count, -latest_update_ordinal, sponsor_name.casefold())`.
 
-Incomplete dates (`YYYY` or `YYYY-MM`) are interpreted conservatively as the first day of the reported period. Invalid dates do not count as recent. Future dates are not counted as recent and are flagged in the trial output.
+This score is **not** a purchasing probability, evidence of budget, or proof of product fit.
 
-Tie-breaking order: score descending, trial count descending, active count descending, latest registry update descending, sponsor name A–Z.
+## Generated files
 
-### Overall ranking versus industry-only ranking
-
-`ranked_sponsors.csv` includes all lead sponsor classes, including academic and government institutions. `industry_ranked_sponsors.csv` filters to `INDUSTRY` and restarts rank positions at 1. It uses the **same score formula and component scores**. Industry classification is only a coarse proxy for commercial relevance; it does not establish budget, need, fit, or willingness to buy.
-
-## Outputs
-
-- `output/ranked_sponsors.csv` — overall sponsor ranking, component scores, evidence metrics, phase mix, NCT IDs, and explanation.
-- `output/industry_ranked_sponsors.csv` — industry-only subset, re-ranked from 1 using the same scores.
-- `output/qualifying_trials.csv` — qualifying study records and direct ClinicalTrials.gov URLs.
-- `output/excluded_trials_audit.csv` — locally excluded or superseded records and reasons.
-- `output/commercial_summary.md` — a generated research summary covering top industry sponsors by score, sponsors with the largest qualifying trial portfolios, active and recruiting trial counts, and smaller active industry sponsors.
-- `output/run_metadata.json` — query, API/data timestamp, retrieval counts, exclusion counts, phase breakdown, scoring methodology, and output paths.
-
-The commercial summary is descriptive. It surfaces records for further desk research; it does not infer contact details, purchasing intent, or product fit.
-
-## Google Colab notebook
-
-The repository includes [`clinical_trial_sponsor_intelligence.ipynb`](clinical_trial_sponsor_intelligence.ipynb), which writes the Python project into a Colab workspace, retrieves live records, runs the tests, checks the outputs, and creates a project ZIP. Open the notebook in Google Colab and select **Runtime → Run all**.
-
-The checked-in `output/` files are a reproducibility snapshot retrieved on **16 December 2026**. The API data timestamp and retrieval time are recorded in `output/run_metadata.json`. These results are time-specific and may differ from a new run as ClinicalTrials.gov records change. Run `python main.py` to refresh the outputs.
-
-## Run in Google Colab
-
-1. Open `clinical_trial_sponsor_intelligence.ipynb` in Google Colab (upload it or open it from GitHub).
-2. Select **Runtime → Run all**.
-3. The notebook writes the Python project, retrieves live records, runs the tests, and packages the source and generated outputs into a ZIP.
-4. Inspect the exclusion audit and sponsor CSVs before using the results.
+- `output/industry_ranked_sponsors.csv` — industry-only commercial research shortlist (129 sponsors).
+- `output/ranked_sponsors.csv` — overall ranking across all lead-sponsor classes (234 sponsors).
+- `output/qualifying_trials.csv` — all 360 qualifying trials with NCT IDs, phases, conditions, statuses, dates, sponsors, and registry URLs.
+- `output/excluded_trials_audit.csv` — all 25 excluded/superseded records with rejection reasons.
+- `output/manual_review_candidates.csv` — the 14 title-matching exclusions flagged for human review (all remain excluded from the automated dataset).
+- `output/manually_confirmed_uc_trials.csv` — the 7 individually reviewed `OTHER`-class studies confirmed clinically as UC from official registry evidence (kept outside the primary automated rankings).
+- `output/commercial_summary.md` — structured research brief separating **registry facts**, **derived metrics**, and **commercial hypotheses**.
+- `output/registry_validation_report.md` — direct API verification of 12 qualifying NCT records plus dispositions for all 14 manual-review candidates.
+- `output/data_quality_report.md` — automated reconciliation checks (15/15 passed) and manual-review disposition summary.
+- `output/jupyter_execution_report.md` — separate record of the real Jupyter `python3` kernel execution (6/6 cells passed), preserved across pipeline reruns.
+- `output/run_metadata.json` — query parameters, API version/timestamp, retrieval date, counts, scoring configuration, and output paths.
+- `docs/demo_script.md` — three-minute demonstration script and shot-by-shot recording plan.
 
 ## Run locally
 
-Python 3.10 or later is recommended.
+Python 3.10+ recommended (verified on Python 3.11.9).
 
 ```bash
 python -m venv .venv
-# Windows PowerShell:
+
+# Windows PowerShell
 .venv\Scripts\Activate.ps1
-# macOS/Linux:
+
+# macOS/Linux
 # source .venv/bin/activate
+
 python -m pip install -r requirements.txt
 python main.py
 python -m pytest -v
+python scripts/validate_snapshot.py
 ```
 
-An internet connection is required for `python main.py`. Tests use synthetic fixtures and do not require API access.
+`python main.py` fetches live data from ClinicalTrials.gov. Tests (`pytest`) use synthetic fixtures and mocked HTTP sessions and require no internet access. `scripts/validate_snapshot.py` verifies the saved files in `output/` offline.
 
-## Limitations
+## Run locally in Jupyter or Google Colab
 
-- Registry data may be self-reported, incomplete, or stale.
-- The API condition search and local condition check can miss records using unexpected condition labels.
-- The strict local condition validator may exclude records whose titles mention ulcerative colitis but whose listed conditions do not.
-- The exclusion audit's `title_mentions_ulcerative_colitis` flag helps identify those possible false negatives for manual review; it is not used as an inclusion criterion.
-- Sponsor names are not mapped to parent companies or corporate groups.
-- Academic institutions can score highly in the overall ranking; use the industry-only file as a commercial research filter.
-- Registry update dates do not prove trial progress or buying intent.
-- Sponsor class is not a verified indicator of purchasing potential.
-- The score is a prioritisation heuristic, not a financial, clinical, or scientific assessment.
+`clinical_trial_sponsor_intelligence.ipynb` runs the canonical Python modules in `src/` (no scoring logic is duplicated inside the notebook) and is committed **with verified executed outputs** from a clean Jupyter kernel (`6/6` code cells passed on `2026-12-29`; evidence recorded separately in `output/jupyter_execution_report.md`).
 
-## Extending the project
+**Locally in JupyterLab:**
 
-Add local validation rules in `src/data_processor.py`, scoring factors in `src/config.py` and `src/ranking.py`, export columns in `src/exporter.py`, and regression tests in `tests/`. Keep API-side filters and local validation aligned, and document any change to the scoring methodology.
+```bash
+python -m venv .venv
+
+# Windows PowerShell
+.venv\Scripts\Activate.ps1
+
+# macOS/Linux
+# source .venv/bin/activate
+
+python -m pip install -r requirements.txt jupyterlab ipykernel nbconvert
+python -m ipykernel install --sys-prefix --name python3 --display-name "Python 3"
+python -m jupyter lab clinical_trial_sponsor_intelligence.ipynb
+```
+
+Or execute headless end-to-end from a fresh kernel:
+
+```bash
+python -m nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=600 clinical_trial_sponsor_intelligence.ipynb
+```
+
+When run from inside the repository directory, the setup cell detects `main.py` and `src/api_client.py` and skips cloning. All commands inside the notebook use `sys.executable` and capture stdout/stderr into cell outputs so results match the selected kernel interpreter.
+
+**In Google Colab:**
+
+Open `clinical_trial_sponsor_intelligence.ipynb` in Google Colab and run all cells. When `main.py` is not present locally, the setup cell clones the repository, installs `requirements.txt`, runs `pytest`, executes `python main.py` against live ClinicalTrials.gov data, validates outputs, and renders the reports and top-10 industry table.
+
+## Known limitations
+
+- **Data freshness:** The committed files represent a **29 December 2026** snapshot (API data timestamp `2026-12-28T10:00:05`). Sponsors self-report registry updates, which can lag reality.
+- **Strict condition matching:** 7 academic studies confirmed clinically as mild-to-moderate UC remain excluded from the strict automated rankings because sponsors tagged only broader `Inflammatory Bowel Diseases`; they are exported separately in `output/manually_confirmed_uc_trials.csv`. All 14 title-matching exclusions are documented in `output/registry_validation_report.md` (0 `INDUSTRY` affected).
+- **Entity consolidation:** Subsidiaries are not merged to parent companies (e.g., `Janssen Research & Development, LLC` is separate from Johnson & Johnson; `Genentech, Inc.` is separate from Roche).
+- **Basket/multi-condition trials:** Platform studies listing multiple conditions including ulcerative colitis qualify under the condition rule (e.g., `NCT07223424`).
+- **Heuristic scoring:** Weights and caps are transparent starting assumptions, not calibrated against sales conversion data.
+- **Missing commercial signals:** The registry does not include budgets, CRO usage, vendor stack, buying intent, or contact details.
+
+## Repository structure
+
+```text
+bf-labs-gtm-task/
+├── README.md
+├── main.py
+├── requirements.txt
+├── .gitignore
+├── clinical_trial_sponsor_intelligence.ipynb
+├── docs/
+│   └── demo_script.md
+├── scripts/
+│   └── validate_snapshot.py
+├── src/
+│   ├── __init__.py
+│   ├── api_client.py
+│   ├── config.py
+│   ├── data_processor.py
+│   ├── exporter.py
+│   ├── ranking.py
+│   └── snapshot_validation.py
+├── tests/
+│   ├── conftest.py
+│   └── test_project.py
+└── output/
+    ├── ranked_sponsors.csv
+    ├── industry_ranked_sponsors.csv
+    ├── qualifying_trials.csv
+    ├── excluded_trials_audit.csv
+    ├── manual_review_candidates.csv
+    ├── manually_confirmed_uc_trials.csv
+    ├── commercial_summary.md
+    ├── registry_validation_report.md
+    ├── data_quality_report.md
+    ├── jupyter_execution_report.md
+    └── run_metadata.json
+```

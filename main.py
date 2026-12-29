@@ -7,14 +7,17 @@ from pathlib import Path
 
 from src.api_client import fetch_all_studies, fetch_api_version
 from src.config import (
-    PHASE_FILTER_QUERY,
     CONDITION_QUERY,
+    OTHER_ACTIVE_STATUSES,
+    PHASE_FILTER_QUERY,
     RECENT_REGISTRY_UPDATE_DAYS,
+    SCORE_CAPS,
     WEIGHTS,
 )
 from src.data_processor import aggregate_by_sponsor, process_studies
 from src.exporter import print_ranking_table, write_outputs
 from src.ranking import rank_industry_sponsors, rank_sponsors
+from src.snapshot_validation import validate_snapshot_files
 
 
 def main() -> None:
@@ -65,18 +68,22 @@ def main() -> None:
             "phase_classification_counts": dict(phase_counts),
         },
         "scoring_methodology": {
-            "type": "Commercial-priority heuristic; not a prediction of buying intent, scientific quality, or clinical success.",
+            "type": "Sponsor research-priority heuristic (0-100); not calibrated against actual buyer behaviour and not a prediction of purchase intent, budget, product fit, scientific quality, or clinical success.",
             "weights": WEIGHTS,
-            "trial_volume": "min(number_of_qualifying_trials / 4, 1) * 40",
-            "active_pipeline": "(active_qualifying_trials / total_qualifying_trials) * 25",
-            "recent_registry_update": f"(trials with registry last-update date within {RECENT_REGISTRY_UPDATE_DAYS} days / total_qualifying_trials) * 20",
-            "recent_registry_update_interpretation": "A data-freshness proxy only; an update does not prove trial progress or purchase intent.",
-            "commercial_relevance": "15 points if lead sponsor classification is INDUSTRY; otherwise 0.",
+            "score_caps": SCORE_CAPS,
+            "trial_volume": f"min(qualifying_trials / {SCORE_CAPS['trial_volume_trials']}, 1) * {WEIGHTS['trial_volume']}",
+            "recruiting_pipeline": f"min(recruiting_qualifying_trials / {SCORE_CAPS['recruiting_pipeline_trials']}, 1) * {WEIGHTS['recruiting_pipeline']}",
+            "other_active_pipeline": f"min(other_active_qualifying_trials / {SCORE_CAPS['other_active_pipeline_trials']}, 1) * {WEIGHTS['other_active_pipeline']} (excludes RECRUITING to avoid double-counting)",
+            "recent_registry_update": f"min(trials_updated_within_{RECENT_REGISTRY_UPDATE_DAYS}_days / {SCORE_CAPS['recent_registry_update_trials']}, 1) * {WEIGHTS['recent_registry_update']}",
+            "sponsor_class_handling": "No flat bonus points awarded for INDUSTRY classification. Sponsor class is used strictly to filter the separate industry-only ranking, with the exact same 0-100 formula applied to both rankings.",
+            "recent_registry_update_interpretation": "A data-freshness proxy using a capped count; an update does not prove trial progress or purchase intent.",
             "active_statuses": [
                 "RECRUITING", "NOT_YET_RECRUITING",
                 "ENROLLING_BY_INVITATION", "ACTIVE_NOT_RECRUITING",
             ],
+            "other_active_statuses": sorted(OTHER_ACTIVE_STATUSES),
             "industry_view": "Filter overall sponsor aggregates to lead sponsor class INDUSTRY, then re-rank the subset from 1 using the same scores and tie-breakers.",
+            "tie_breaking": "(-research_priority_score, -trial_count, -recruiting_trial_count, -active_trial_count, -latest_update_ordinal, sponsor_name.casefold())",
             "deduplication": "Validate records before deduplication. For duplicate qualifying NCT IDs, retain the record with the newest valid last-update date; ties retain the first record.",
         },
     }
@@ -106,7 +113,14 @@ def main() -> None:
     print(f"Phase classification counts: {dict(phase_counts)}")
 
     print_ranking_table(overall_ranking, "OVERALL SPONSOR RANKING — TOP 15")
-    print_ranking_table(industry_ranking, "INDUSTRY-ONLY COMMERCIAL RANKING — TOP 15")
+    print_ranking_table(industry_ranking, "INDUSTRY-ONLY SPONSOR RESEARCH SHORTLIST — TOP 15")
+
+    validation = validate_snapshot_files(Path("output"))
+    paths["data_quality_report"] = validation["report_path"]
+    print(
+        f"\nSnapshot validation: {validation['checks_passed']} checks passed; "
+        f"{validation['manual_review_candidates']} manual-review candidates written."
+    )
 
     print("\nGenerated files:")
     for name, path in paths.items():

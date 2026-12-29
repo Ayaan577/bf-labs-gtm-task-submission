@@ -81,9 +81,14 @@ def fetch_all_studies(
         response = session.get(STUDIES_ENDPOINT, params=params, timeout=timeout)
         response.raise_for_status()
         payload = response.json()
+        if not isinstance(payload, dict):
+            raise ValueError("Unexpected API response: top-level JSON payload is not an object")
 
         if page_count == 0 and payload.get("totalCount") is not None:
-            total_count = int(payload["totalCount"])
+            try:
+                total_count = int(payload["totalCount"])
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Unexpected API response: invalid totalCount={payload.get('totalCount')!r}") from exc
 
         studies_on_page = payload.get("studies", [])
         if not isinstance(studies_on_page, list):
@@ -103,10 +108,10 @@ def fetch_all_studies(
         seen_tokens.add(token)
         next_page_token = token
 
-    if total_count is not None and len(all_studies) < total_count:
+    if total_count is not None and len(all_studies) != total_count:
         raise RuntimeError(
             f"Incomplete API retrieval: API totalCount={total_count}, "
-            f"but only {len(all_studies)} records were retrieved."
+            f"but {len(all_studies)} records were retrieved."
         )
 
     metadata = {

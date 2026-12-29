@@ -2,9 +2,9 @@
   "project": "BF Labs Clinical Trial Sponsor Intelligence",
   "api_endpoint": "https://clinicaltrials.gov/api/v2/studies",
   "api_version": "2.0.5",
-  "api_data_timestamp": "2026-12-16T10:00:05",
-  "retrieval_date_utc": "2026-12-16T17:41:07.186825+00:00",
-  "scoring_reference_date": "2026-12-16",
+  "api_data_timestamp": "2026-12-28T10:00:05",
+  "retrieval_date_utc": "2026-12-29T08:23:00.999191+00:00",
+  "scoring_reference_date": "2026-12-29",
   "query": {
     "query.cond": "ulcerative colitis",
     "filter.advanced": "AREA[Phase]PHASE2",
@@ -12,8 +12,8 @@
     "condition_inclusion_rule": "At least one listed condition must explicitly name ulcerative colitis, including the word-order variation Colitis, Ulcerative."
   },
   "fetch": {
-    "api_total_count": 384,
-    "records_retrieved": 384,
+    "api_total_count": 385,
+    "records_retrieved": 385,
     "pages_retrieved": 1,
     "page_size": 1000,
     "query_parameters": {
@@ -25,64 +25,87 @@
     }
   },
   "processing": {
-    "records_received": 384,
+    "records_received": 385,
     "rejected_missing_nct_id": 0,
     "rejected_condition": 25,
     "rejected_phase": 0,
     "duplicates_removed": 0,
     "duplicate_records_replaced_by_newer_update": 0,
-    "qualifying_trials": 359,
-    "trials_with_valid_update_date": 359,
+    "qualifying_trials": 360,
+    "trials_with_valid_update_date": 360,
     "trials_with_missing_or_invalid_update_date": 0,
     "trials_with_future_update_date": 0,
-    "recent_registry_updates_within_730_days": 138,
+    "recent_registry_updates_within_730_days": 137,
     "audited_titles_mention_ulcerative_colitis": 14
   },
   "counts": {
-    "qualifying_trials": 359,
+    "qualifying_trials": 360,
     "excluded_records_audited": 25,
     "unique_lead_sponsors": 234,
     "industry_sponsors": 129,
-    "phase_2_only_trials": 280,
+    "phase_2_only_trials": 281,
     "combined_phase_1_2_trials": 44,
     "combined_phase_2_3_trials": 35,
     "other_combined_phase_2_trials": 0,
     "phase_classification_counts": {
-      "Phase 2 only": 280,
+      "Phase 2 only": 281,
       "Combined Phase 1/2": 44,
       "Combined Phase 2/3": 35
-    },
-    "audited_titles_mention_ulcerative_colitis": 14
+    }
   },
   "scoring_methodology": {
-    "type": "Commercial-priority heuristic; not a prediction of buying intent, scientific quality, or clinical success.",
+    "type": "Sponsor research-priority heuristic (0-100); not calibrated against actual buyer behaviour and not a prediction of purchase intent, budget, product fit, scientific quality, or clinical success.",
     "weights": {
-      "trial_volume": 40.0,
-      "active_pipeline": 25.0,
-      "recent_registry_update": 20.0,
-      "commercial_relevance": 15.0
+      "trial_volume": 30.0,
+      "recruiting_pipeline": 35.0,
+      "other_active_pipeline": 25.0,
+      "recent_registry_update": 10.0
     },
-    "trial_volume": "min(number_of_qualifying_trials / 4, 1) * 40",
-    "active_pipeline": "(active_qualifying_trials / total_qualifying_trials) * 25",
-    "recent_registry_update": "(trials with registry last-update date within 730 days / total_qualifying_trials) * 20",
-    "recent_registry_update_interpretation": "A data-freshness proxy only; an update does not prove trial progress or purchase intent.",
-    "commercial_relevance": "15 points if lead sponsor classification is INDUSTRY; otherwise 0.",
+    "score_caps": {
+      "trial_volume_trials": 10,
+      "recruiting_pipeline_trials": 4,
+      "other_active_pipeline_trials": 4,
+      "recent_registry_update_trials": 5
+    },
+    "trial_volume": "min(qualifying_trials / 10, 1) * 30.0",
+    "recruiting_pipeline": "min(recruiting_qualifying_trials / 4, 1) * 35.0",
+    "other_active_pipeline": "min(other_active_qualifying_trials / 4, 1) * 25.0 (excludes RECRUITING to avoid double-counting)",
+    "recent_registry_update": "min(trials_updated_within_730_days / 5, 1) * 10.0",
+    "sponsor_class_handling": "No flat bonus points awarded for INDUSTRY classification. Sponsor class is used strictly to filter the separate industry-only ranking, with the exact same 0-100 formula applied to both rankings.",
+    "recent_registry_update_interpretation": "A data-freshness proxy using a capped count; an update does not prove trial progress or purchase intent.",
     "active_statuses": [
       "RECRUITING",
       "NOT_YET_RECRUITING",
       "ENROLLING_BY_INVITATION",
       "ACTIVE_NOT_RECRUITING"
     ],
+    "other_active_statuses": [
+      "ACTIVE_NOT_RECRUITING",
+      "ENROLLING_BY_INVITATION",
+      "NOT_YET_RECRUITING"
+    ],
     "industry_view": "Filter overall sponsor aggregates to lead sponsor class INDUSTRY, then re-rank the subset from 1 using the same scores and tie-breakers.",
+    "tie_breaking": "(-research_priority_score, -trial_count, -recruiting_trial_count, -active_trial_count, -latest_update_ordinal, sponsor_name.casefold())",
     "deduplication": "Validate records before deduplication. For duplicate qualifying NCT IDs, retain the record with the newest valid last-update date; ties retain the first record."
   },
-  "generated_at_utc": "2026-12-16T17:41:07.275737+00:00",
+  "generated_at_utc": "2026-12-29T08:23:01.025401+00:00",
   "output_files": {
     "ranked_sponsors": "output/ranked_sponsors.csv",
     "industry_ranked_sponsors": "output/industry_ranked_sponsors.csv",
     "qualifying_trials": "output/qualifying_trials.csv",
     "excluded_trials_audit": "output/excluded_trials_audit.csv",
+    "manual_review_candidates": "output/manual_review_candidates.csv",
     "commercial_summary": "output/commercial_summary.md",
-    "run_metadata": "output/run_metadata.json"
+    "run_metadata": "output/run_metadata.json",
+    "data_quality_report": "output/data_quality_report.md",
+    "manually_confirmed_uc_trials": "output/manually_confirmed_uc_trials.csv",
+    "registry_validation_report": "output/registry_validation_report.md",
+    "jupyter_execution_report": "output/jupyter_execution_report.md"
+  },
+  "snapshot_validation": {
+    "checks_passed": 15,
+    "checks_failed": 0,
+    "manual_review_candidates": 14,
+    "report": "output/data_quality_report.md"
   }
 }
