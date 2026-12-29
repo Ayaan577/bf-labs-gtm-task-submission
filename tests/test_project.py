@@ -399,6 +399,62 @@ def test_score_rejects_inconsistent_pipeline_counts():
             "recently_updated_trial_count": 1,
             "latest_update_date": "2026-12-01",
         })
+    with pytest.raises(ValueError, match="upcoming_trial_count"):
+        score_sponsor({
+            "sponsor_name": "Invalid Pharma",
+            "sponsor_class": "INDUSTRY",
+            "trial_count": 2,
+            "active_trial_count": 2,
+            "recruiting_trial_count": 1,
+            "other_active_trial_count": 1,
+            "upcoming_trial_count": 1,
+            "recently_updated_trial_count": 1,
+            "latest_update_date": "2026-12-01",
+        })
+
+
+@pytest.mark.parametrize("status,exp_active,exp_recruiting,exp_upcoming", [
+    ("RECRUITING", True, True, False),
+    ("ENROLLING_BY_INVITATION", True, False, False),
+    ("ACTIVE_NOT_RECRUITING", True, False, False),
+    ("NOT_YET_RECRUITING", False, False, True),
+    ("COMPLETED", False, False, False),
+    ("TERMINATED", False, False, False),
+    ("WITHDRAWN", False, False, False),
+    ("SUSPENDED", False, False, False),
+    ("UNKNOWN", False, False, False),
+])
+def test_status_classification_separates_active_and_upcoming(
+    make_study, status, exp_active, exp_recruiting, exp_upcoming
+):
+    trials, _, _ = process_studies([make_study("NCT00000201", status=status)])
+    t = trials[0]
+    assert t["is_active"] is exp_active
+    assert t["is_recruiting"] is exp_recruiting
+    assert t["is_upcoming"] is exp_upcoming
+    assert not (t["is_active"] and t["is_upcoming"])
+
+
+def test_upcoming_trials_excluded_from_active_counts_and_score(make_study):
+    today = date.today().isoformat()
+    raw = [
+        make_study("NCT00000210", sponsor="Mixed Bio", status="RECRUITING", update=today),
+        make_study("NCT00000211", sponsor="Mixed Bio", status="ENROLLING_BY_INVITATION", update=today),
+        make_study("NCT00000212", sponsor="Mixed Bio", status="ACTIVE_NOT_RECRUITING", update=today),
+        make_study("NCT00000213", sponsor="Mixed Bio", status="NOT_YET_RECRUITING", update=today),
+        make_study("NCT00000214", sponsor="Mixed Bio", status="COMPLETED", update=today),
+    ]
+    trials, _, _ = process_studies(raw)
+    ranked = rank_sponsors(aggregate_by_sponsor(trials))[0]
+    assert ranked["trial_count"] == 5
+    assert ranked["active_trial_count"] == 3
+    assert ranked["recruiting_trial_count"] == 1
+    assert ranked["other_active_trial_count"] == 2
+    assert ranked["upcoming_trial_count"] == 1
+    # 5/10*30 (15.0) + 1/4*35 (8.75) + 2/4*25 (12.5) + 5/5*10 (10.0) = 46.25 (NOT 3/4*25!)
+    assert ranked["other_active_pipeline_score"] == 12.5
+    assert ranked["research_priority_score"] == 46.25
+    assert "3 active (1 recruiting, 2 other active), 1 upcoming (not yet recruiting)" in ranked["ranking_reason"]
 
 
 def test_phase_classification_other_combined():

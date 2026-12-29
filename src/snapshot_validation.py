@@ -7,7 +7,7 @@ from typing import Any
 
 import pandas as pd
 
-from .config import SCORE_CAPS, WEIGHTS, RECENT_REGISTRY_UPDATE_DAYS
+from .config import ACTIVE_STATUSES, RECENT_REGISTRY_UPDATE_DAYS, SCORE_CAPS, UPCOMING_STATUSES, WEIGHTS
 from .data_processor import is_ulcerative_colitis, parse_registry_date
 from .ranking import portfolio_size_band
 
@@ -84,22 +84,30 @@ def validate_snapshot_files(output_dir: str | Path = "output") -> dict[str, Any]
     ).all()
     _check(checks, "Qualifying trial URLs match NCT IDs", urls_ok, "Checked each ClinicalTrials.gov URL against its NCT ID.")
 
-    active_statuses = {"RECRUITING", "NOT_YET_RECRUITING", "ENROLLING_BY_INVITATION", "ACTIVE_NOT_RECRUITING"}
     status_flags_ok = trials.apply(
-        lambda row: _truthy(row["is_active"]) == (str(row["overall_status"]).upper() in active_statuses)
-        and _truthy(row["is_recruiting"]) == (str(row["overall_status"]).upper() == "RECRUITING"),
+        lambda row: _truthy(row["is_active"]) == (str(row["overall_status"]).upper() in ACTIVE_STATUSES)
+        and _truthy(row["is_recruiting"]) == (str(row["overall_status"]).upper() == "RECRUITING")
+        and _truthy(row["is_upcoming"]) == (str(row["overall_status"]).upper() in UPCOMING_STATUSES)
+        and not (_truthy(row["is_active"]) and _truthy(row["is_upcoming"])),
         axis=1,
     ).all()
-    _check(checks, "Active and recruiting flags match registry status", status_flags_ok, "Checked active/recruiting booleans against each study's overall status.")
+    _check(
+        checks,
+        "Active, recruiting, and upcoming flags match registry status",
+        status_flags_ok,
+        "Checked is_active, is_recruiting, and is_upcoming flags against overall_status (NOT_YET_RECRUITING excluded from active).",
+    )
 
     expected_sponsor_count = trials["lead_sponsor_name"].fillna("Unknown sponsor").map(
         lambda value: " ".join(str(value).strip().casefold().split())
     ).nunique()
+    active_match = int(overall["active_trial_count"].sum()) == int(trials["is_active"].map(_truthy).sum())
+    upcoming_match = int(overall["upcoming_trial_count"].sum()) == int(trials["is_upcoming"].map(_truthy).sum())
     _check(
         checks,
         "Sponsor aggregation count reconciles",
-        len(overall) == expected_sponsor_count and int(overall["trial_count"].sum()) == len(trials),
-        f"Ranking rows={len(overall)}; unique normalized lead sponsors={expected_sponsor_count}; sum of sponsor trial_count={int(overall['trial_count'].sum())}.",
+        len(overall) == expected_sponsor_count and int(overall["trial_count"].sum()) == len(trials) and active_match and upcoming_match,
+        f"Ranking rows={len(overall)}; sponsors={expected_sponsor_count}; sum trial_count={int(overall['trial_count'].sum())}; active={int(overall['active_trial_count'].sum())}; upcoming={int(overall['upcoming_trial_count'].sum())}.",
     )
 
     _check(
@@ -116,7 +124,7 @@ def validate_snapshot_files(output_dir: str | Path = "output") -> dict[str, Any]
         "sponsor_class", "research_priority_score", "trial_volume_score",
         "recruiting_pipeline_score", "other_active_pipeline_score",
         "recent_registry_update_score", "trial_count", "active_trial_count",
-        "recruiting_trial_count", "other_active_trial_count", "recently_updated_trial_count",
+        "recruiting_trial_count", "other_active_trial_count", "upcoming_trial_count", "recently_updated_trial_count",
     ]
     overall_industry = overall.loc[overall["sponsor_class"].astype(str).str.upper() == "INDUSTRY"].set_index("sponsor_name")
     industry_indexed = industry.set_index("sponsor_name")
@@ -150,8 +158,9 @@ def validate_snapshot_files(output_dir: str | Path = "output") -> dict[str, Any]
             active = int(row["active_trial_count"])
             recruiting = int(row["recruiting_trial_count"])
             other_active = int(row["other_active_trial_count"])
+            upcoming = int(row["upcoming_trial_count"])
             recent = int(row["recently_updated_trial_count"])
-            if not (0 <= recruiting <= active <= total and other_active == active - recruiting):
+            if not (0 <= recruiting <= active <= total and other_active == active - recruiting and 0 <= upcoming <= total - active):
                 score_ok = False
                 score_detail = f"Status count inconsistency for {row['sponsor_name']}."
                 break

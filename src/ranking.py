@@ -26,6 +26,7 @@ def score_sponsor(sponsor: dict[str, Any]) -> dict[str, Any]:
     active = int(sponsor["active_trial_count"])
     recruiting = int(sponsor["recruiting_trial_count"])
     other_active = int(sponsor.get("other_active_trial_count", active - recruiting))
+    upcoming = int(sponsor.get("upcoming_trial_count", 0))
     recently_updated = int(sponsor["recently_updated_trial_count"])
 
     if total <= 0:
@@ -34,6 +35,8 @@ def score_sponsor(sponsor: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Sponsor pipeline counts must satisfy 0 <= recruiting <= active <= total")
     if other_active != active - recruiting:
         raise ValueError("other_active_trial_count must equal active_trial_count - recruiting_trial_count")
+    if not 0 <= upcoming <= total - active:
+        raise ValueError("upcoming_trial_count must be between 0 and total - active")
     if not 0 <= recently_updated <= total:
         raise ValueError("Recently updated trial count must be between zero and trial count")
 
@@ -59,7 +62,8 @@ def score_sponsor(sponsor: dict[str, Any]) -> dict[str, Any]:
     explanation = (
         f"{total} qualifying ulcerative-colitis Phase 2 trial(s) ({portfolio_size_band(total)} portfolio): "
         f"{phase2_only} Phase 2-only and {combined_total} combined-phase; "
-        f"{active} active ({recruiting} recruiting, {other_active} other active); "
+        f"{active} active ({recruiting} recruiting, {other_active} other active), "
+        f"{upcoming} upcoming (not yet recruiting); "
         f"{recently_updated} registry record(s) updated within {RECENT_REGISTRY_UPDATE_DAYS} days; "
         f"latest registry update {latest}; lead sponsor class {sponsor_class}. "
         "Registry-update recency measures record freshness; these signals do not establish purchasing intent."
@@ -68,6 +72,7 @@ def score_sponsor(sponsor: dict[str, Any]) -> dict[str, Any]:
     return {
         **sponsor,
         "other_active_trial_count": other_active,
+        "upcoming_trial_count": upcoming,
         **components,
         "portfolio_size_band": portfolio_size_band(total),
         "research_priority_score": priority_score,

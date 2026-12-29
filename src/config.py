@@ -13,11 +13,12 @@ RECENT_REGISTRY_UPDATE_DAYS = 730
 
 ACTIVE_STATUSES = {
     "RECRUITING",
-    "NOT_YET_RECRUITING",
     "ENROLLING_BY_INVITATION",
     "ACTIVE_NOT_RECRUITING",
 }
 OTHER_ACTIVE_STATUSES = ACTIVE_STATUSES - {"RECRUITING"}
+# Upcoming (not yet started) studies are reported separately rather than counted as active or weighted arbitrarily.
+UPCOMING_STATUSES = {"NOT_YET_RECRUITING"}
 
 # Transparent desk-research prioritisation heuristic, not a purchase-probability model.
 # Recruiting and other-active counts are mutually exclusive so active trials are not double-counted.

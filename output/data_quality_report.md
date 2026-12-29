@@ -17,8 +17,8 @@
 - **PASS — Every included record contains PHASE2:** Checked the phase array in qualifying_trials.csv.
 - **PASS — Every included record meets the condition rule:** Checked listed conditions against the strict ulcerative-colitis matcher.
 - **PASS — Qualifying trial URLs match NCT IDs:** Checked each ClinicalTrials.gov URL against its NCT ID.
-- **PASS — Active and recruiting flags match registry status:** Checked active/recruiting booleans against each study's overall status.
-- **PASS — Sponsor aggregation count reconciles:** Ranking rows=234; unique normalized lead sponsors=234; sum of sponsor trial_count=360.
+- **PASS — Active, recruiting, and upcoming flags match registry status:** Checked is_active, is_recruiting, and is_upcoming flags against overall_status (NOT_YET_RECRUITING excluded from active).
+- **PASS — Sponsor aggregation count reconciles:** Ranking rows=234; sponsors=234; sum trial_count=360; active=84; upcoming=7.
 - **PASS — Overall ranking positions are consecutive:** Checked 234 overall ranking positions.
 - **PASS — Industry ranking is an exact INDUSTRY subset:** Industry sponsors in overall ranking=129; industry output rows=129; identical scores and consecutive ranks.
 - **PASS — Sponsor score calculations reconcile:** All sponsor score components, bounds, mutually exclusive counts, and totals reconcile.

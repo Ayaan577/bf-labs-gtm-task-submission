@@ -77,8 +77,8 @@ def build_commercial_summary(
         "## B. Derived metrics (industry sponsor shortlist)",
         "",
         "Scores apply the same 100-point heuristic to overall and industry-only rankings with no flat "
-        "sponsor-class bonus. `other_active_trial_count` excludes `RECRUITING` trials so active statuses "
-        "are never double-counted.",
+        "sponsor-class bonus. `other_active_trial_count` excludes `RECRUITING` (no double-counting) and "
+        "`NOT_YET_RECRUITING` (reported separately as upcoming, not active).",
         "",
     ])
 
@@ -96,7 +96,7 @@ def build_commercial_summary(
                 f"- **{item['sponsor_name']}** — score **{item['research_priority_score']:.2f}/100**; "
                 f"{item['trial_count']} qualifying trial(s) ({item['portfolio_size_band'].lower()}); "
                 f"{item['active_trial_count']} active ({item['recruiting_trial_count']} recruiting, "
-                f"{other_active} other active); "
+                f"{other_active} other active), {item.get('upcoming_trial_count', 0)} upcoming; "
                 f"{item['recently_updated_trial_count']} updated within 730 days; "
                 f"latest update: {item['latest_update_date'] or 'not available'}; "
                 f"Phase 2-only: {item.get('phase_2_only_count', 0)}, "
@@ -133,7 +133,20 @@ def build_commercial_summary(
     add_section(
         "Most active qualifying trials",
         most_active,
-        "Active statuses are RECRUITING, NOT_YET_RECRUITING, ENROLLING_BY_INVITATION, and ACTIVE_NOT_RECRUITING.",
+        "Active statuses are RECRUITING, ENROLLING_BY_INVITATION, and ACTIVE_NOT_RECRUITING. "
+        "NOT_YET_RECRUITING is excluded here and reported separately as upcoming.",
+    )
+
+    upcoming_sponsors = sorted(
+        [x for x in industry_ranked if x.get("upcoming_trial_count", 0) >= 1],
+        key=lambda x: (-x.get("upcoming_trial_count", 0), -x["active_trial_count"], -x["trial_count"], x["sponsor_name"].casefold()),
+    )
+    add_section(
+        "Upcoming qualifying trials (NOT_YET_RECRUITING)",
+        upcoming_sponsors,
+        "`NOT_YET_RECRUITING` trials are excluded from active, recruiting and other-active pipeline counts "
+        "and are reported separately through `upcoming_trial_count`. They remain included in total "
+        "qualifying-trial volume and registry-update recency, but receive no separate upcoming-pipeline score.",
     )
 
     most_recruiting = sorted(
@@ -201,7 +214,14 @@ def build_commercial_summary(
     top_names = ", ".join(item["sponsor_name"] for item in industry_ranked[:5])
     active_industry_count = sum(1 for item in industry_ranked if item["active_trial_count"] >= 1)
     recruiting_industry_count = sum(1 for item in industry_ranked if item["recruiting_trial_count"] >= 1)
-    zero_active_count = sum(1 for item in industry_ranked if item["active_trial_count"] == 0)
+    upcoming_only_count = sum(
+        1 for item in industry_ranked
+        if item["active_trial_count"] == 0 and item.get("upcoming_trial_count", 0) >= 1
+    )
+    inactive_only_count = sum(
+        1 for item in industry_ranked
+        if item["active_trial_count"] == 0 and item.get("upcoming_trial_count", 0) == 0
+    )
     lines.extend([
         "## C. Commercial hypotheses (require independent validation)",
         "",
@@ -209,9 +229,10 @@ def build_commercial_summary(
         "current active or recently updated studies. *Hypothesis:* these sponsors are more likely to "
         "have ongoing clinical-operations activity worth researching further than historical-only sponsors.",
         f"- **Active pipeline concentration:** Only {active_industry_count} of {len(industry_ranked)} "
-        f"industry sponsors ({recruiting_industry_count} recruiting) currently have active Phase 2 UC trials, "
-        f"while {zero_active_count} have only inactive/historical records. *Hypothesis:* filtering on "
-        "active/recruiting status avoids wasting GTM research time on dormant portfolios.",
+        f"industry sponsors ({recruiting_industry_count} recruiting) currently have active Phase 2 UC trials; "
+        f"{upcoming_only_count} have upcoming-only (`NOT_YET_RECRUITING`) records and {inactive_only_count} "
+        "have only inactive/historical records. *Hypothesis:* filtering on active/recruiting status avoids "
+        "wasting GTM research time on dormant portfolios.",
         "- **Focused biotech research:** Smaller sponsors (1–3 trials) with recruiting Phase 2 UC studies "
         "may have fewer legacy enterprise processes, *hypothesis* that warrants verification rather than assumption.",
         "- **Corporate entity review:** Lead sponsor names are not rolled up to parent companies "
@@ -253,7 +274,7 @@ def write_outputs(
     trial_columns = [
         "nct_id", "brief_title", "study_url", "conditions", "phases",
         "phase_classification", "is_combined_phase", "lead_sponsor_name",
-        "lead_sponsor_class", "overall_status", "is_active", "is_recruiting",
+        "lead_sponsor_class", "overall_status", "is_active", "is_recruiting", "is_upcoming",
         "last_update_posted_date", "last_update_date", "has_valid_update_date",
         "recently_updated_within_730_days", "future_update_date",
         "study_start_date", "primary_completion_date",
@@ -268,7 +289,7 @@ def write_outputs(
         "portfolio_size_band", "trial_volume_score", "recruiting_pipeline_score",
         "other_active_pipeline_score", "recent_registry_update_score",
         "trial_count", "active_trial_count", "recruiting_trial_count",
-        "other_active_trial_count", "recently_updated_trial_count",
+        "other_active_trial_count", "upcoming_trial_count", "recently_updated_trial_count",
         "latest_update_date", "phase_2_only_count", "combined_phase_1_2_count",
         "combined_phase_2_3_count", "other_combined_phase_count",
         "nct_ids", "ranking_reason",
@@ -333,6 +354,6 @@ def print_ranking_table(ranked: list[dict[str, Any]], title: str, limit: int = 1
     display_columns = [
         "rank", "sponsor_name", "sponsor_class", "research_priority_score",
         "trial_count", "active_trial_count", "recruiting_trial_count",
-        "other_active_trial_count", "recently_updated_trial_count", "portfolio_size_band",
+        "other_active_trial_count", "upcoming_trial_count", "recently_updated_trial_count", "portfolio_size_band",
     ]
     print(frame[display_columns].head(limit).to_string(index=False))

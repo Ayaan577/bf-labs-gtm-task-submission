@@ -48,7 +48,8 @@ Both `output/ranked_sponsors.csv` (all sponsor classes) and `output/industry_ran
 | Recent registry updates (730d) | 10 | `min(recently_updated_trial_count / 5, 1) * 10` | 5 trials |
 | **Total** | **100** | Sum of components, rounded to 2 dp | — |
 
-- `other_active_trial_count` covers `NOT_YET_RECRUITING`, `ENROLLING_BY_INVITATION`, and `ACTIVE_NOT_RECRUITING`, strictly excluding `RECRUITING` so active statuses are not double-counted.
+- `other_active_trial_count` covers `ENROLLING_BY_INVITATION` and `ACTIVE_NOT_RECRUITING`, strictly excluding `RECRUITING` (no double-counting) and `NOT_YET_RECRUITING` (not yet started).
+- `NOT_YET_RECRUITING` trials are excluded from active, recruiting and other-active pipeline counts and are reported separately through `upcoming_trial_count`. They remain included in total qualifying-trial volume and registry-update recency, but receive no separate upcoming-pipeline score.
 - Sponsor class is used only to filter the industry-only shortlist—no flat bonus points are awarded for `INDUSTRY` status.
 - Registry-update recency uses a capped count as a **data-freshness proxy** only; updates do not prove trial progress or buying intent.
 - Tie-breaking is deterministic: `(-research_priority_score, -trial_count, -recruiting_trial_count, -active_trial_count, -latest_update_ordinal, sponsor_name.casefold())`.
@@ -61,6 +62,8 @@ Snapshot retrieved on **29 December 2026** (API version `2.0.5`, ClinicalTrials.
 |---|---:|
 | API `totalCount` / records retrieved | 385 / 385 (1 page) |
 | Qualifying trials | 360 (281 Phase 2-only, 44 Phase 1/2, 35 Phase 2/3) |
+| Active trials (`RECRUITING`, `ENROLLING_BY_INVITATION`, `ACTIVE_NOT_RECRUITING`) | 84 (59 recruiting, 25 other active) |
+| Upcoming trials (`NOT_YET_RECRUITING`, reported separately) | 7 (2 `INDUSTRY`, 5 `OTHER`) |
 | Excluded records audited | 25 |
 | Manual-review candidates (title mentions UC) | 14 (0 `INDUSTRY`) |
 | Manually confirmed UC trials (`OTHER` class, kept outside automated rankings) | 7 |
@@ -73,18 +76,18 @@ Snapshot retrieved on **29 December 2026** (API version `2.0.5`, ClinicalTrials.
 
 ### Top 10 industry sponsors
 
-| Rank | Sponsor | Score | Trials | Active | Recruiting | Other active | Updated ≤730d |
-|---:|---|---:|---:|---:|---:|---:|---:|
-| 1 | Eli Lilly and Company | 58.50 | 6 | 4 | 3 | 1 | 4 |
-| 2 | Pfizer | 53.50 | 10 | 2 | 2 | 0 | 3 |
-| 3 | Takeda | 47.25 | 6 | 3 | 1 | 2 | 4 |
-| 4 | Janssen Research & Development, LLC | 47.00 | 8 | 2 | 1 | 1 | 4 |
-| 5 | Sanofi | 46.50 | 8 | 2 | 0 | 2 | 5 |
-| 6 | AbbVie | 46.00 | 7 | 2 | 1 | 1 | 5 |
-| 7 | Boehringer Ingelheim | 33.75 | 5 | 1 | 1 | 0 | 5 |
-| 8 | Genentech, Inc. | 30.75 | 6 | 1 | 1 | 0 | 2 |
-| 9 | Abivax S.A. | 29.25 | 5 | 1 | 0 | 1 | 4 |
-| 10 | Bristol-Myers Squibb | 28.75 | 6 | 1 | 1 | 0 | 1 |
+| Rank | Sponsor | Score | Trials | Active | Recruiting | Other active | Upcoming | Updated ≤730d |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | Eli Lilly and Company | 58.50 | 6 | 4 | 3 | 1 | 0 | 4 |
+| 2 | Pfizer | 53.50 | 10 | 2 | 2 | 0 | 0 | 3 |
+| 3 | Janssen Research & Development, LLC | 47.00 | 8 | 2 | 1 | 1 | 0 | 4 |
+| 4 | Sanofi | 46.50 | 8 | 2 | 0 | 2 | 0 | 5 |
+| 5 | AbbVie | 46.00 | 7 | 2 | 1 | 1 | 0 | 5 |
+| 6 | Takeda | 41.00 | 6 | 2 | 1 | 1 | 1 | 4 |
+| 7 | Boehringer Ingelheim | 33.75 | 5 | 1 | 1 | 0 | 0 | 5 |
+| 8 | Genentech, Inc. | 30.75 | 6 | 1 | 1 | 0 | 0 | 2 |
+| 9 | Abivax S.A. | 29.25 | 5 | 1 | 0 | 1 | 0 | 4 |
+| 10 | Bristol-Myers Squibb | 28.75 | 6 | 1 | 1 | 0 | 0 | 1 |
 
 ## Generated outputs
 

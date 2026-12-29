@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any
 
-from .config import ACTIVE_STATUSES, RECENT_REGISTRY_UPDATE_DAYS
+from .config import ACTIVE_STATUSES, RECENT_REGISTRY_UPDATE_DAYS, UPCOMING_STATUSES
 
 
 def parse_registry_date(value: str | None) -> date | None:
@@ -183,6 +183,7 @@ def parse_study(study: dict[str, Any], today: date | None = None) -> dict[str, A
         "overall_status": overall_status,
         "is_active": overall_status in ACTIVE_STATUSES,
         "is_recruiting": overall_status == "RECRUITING",
+        "is_upcoming": overall_status in UPCOMING_STATUSES,
         "last_update_posted_date": last_update,
         "last_update_date": last_update_date.isoformat() if last_update_date else "",
         "has_valid_update_date": last_update_date is not None,
@@ -316,6 +317,7 @@ def aggregate_by_sponsor(trials: list[dict[str, Any]]) -> list[dict[str, Any]]:
         recent_count = sum(bool(t.get("recently_updated_within_730_days")) for t in sponsor_trials)
         recruiting_count = sum(bool(t.get("is_recruiting")) for t in sponsor_trials)
         other_active_count = active_count - recruiting_count
+        upcoming_count = sum(bool(t.get("is_upcoming")) for t in sponsor_trials)
         phase2_only_count = sum(t["phase_classification"] == "Phase 2 only" for t in sponsor_trials)
         phase12_count = sum(t["phase_classification"] == "Combined Phase 1/2" for t in sponsor_trials)
         phase23_count = sum(t["phase_classification"] == "Combined Phase 2/3" for t in sponsor_trials)
@@ -331,6 +333,7 @@ def aggregate_by_sponsor(trials: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "active_trial_count": active_count,
             "recruiting_trial_count": recruiting_count,
             "other_active_trial_count": other_active_count,
+            "upcoming_trial_count": upcoming_count,
             "recently_updated_trial_count": recent_count,
             "latest_update_date": latest_update,
             "nct_ids": "; ".join(sorted(t["nct_id"] for t in sponsor_trials)),

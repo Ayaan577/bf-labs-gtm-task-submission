@@ -19,9 +19,9 @@ The sample covers the top 5 industry sponsors, all 6 observed `lead_sponsor_clas
 |---|---|---|---|---|---|---|---|
 | NCT07415044 | Top #1 industry, recruiting | Eli Lilly and Company (INDUSTRY) | PHASE2 | RECRUITING | 2026-12-04 | 2026-03-26 | Exact match |
 | NCT07470879 | Top #2 industry, recruiting | Pfizer (INDUSTRY) | PHASE2 | RECRUITING | 2026-12-04 | 2026-05-28 | Exact match |
-| NCT08010392 | Top #3 industry, new trial | Takeda (INDUSTRY) | PHASE2 | NOT_YET_RECRUITING | 2026-12-28 | 2027-03-22 | Exact match |
-| NCT04033445 | Top #4 industry, Phase 2/3 | Janssen Research & Development, LLC (INDUSTRY) | PHASE2, PHASE3 | ACTIVE_NOT_RECRUITING | 2026-11-04 | 2019-09-26 | Exact match |
-| NCT06975722 | Top #5 industry, active non-recruiting | Sanofi (INDUSTRY) | PHASE2 | ACTIVE_NOT_RECRUITING | 2026-12-21 | 2025-07-07 | Exact match |
+| NCT08010392 | Industry (#6), upcoming (`NOT_YET_RECRUITING`) | Takeda (INDUSTRY) | PHASE2 | NOT_YET_RECRUITING | 2026-12-28 | 2027-03-22 | Exact match |
+| NCT04033445 | Industry (#3), Phase 2/3 | Janssen Research & Development, LLC (INDUSTRY) | PHASE2, PHASE3 | ACTIVE_NOT_RECRUITING | 2026-11-04 | 2019-09-26 | Exact match |
+| NCT06975722 | Industry (#4), active non-recruiting | Sanofi (INDUSTRY) | PHASE2 | ACTIVE_NOT_RECRUITING | 2026-12-21 | 2025-07-07 | Exact match |
 | NCT07333716 | Academic, recruiting | Tanta University (OTHER) | PHASE2 | RECRUITING | 2026-01-29 | 2026-01-26 | Exact match |
 | NCT00004810 | NIH class | National Center for Research Resources (NCRR) (NIH) | PHASE2 | COMPLETED | 2005-06-24 | 1996-06 | Exact match |
 | NCT03104036 | OTHER_GOV class | Institute for Clinical and Experimental Medicine (OTHER_GOV) | PHASE2 | COMPLETED | 2021-10-01 | 2017-06-19 | Exact match |

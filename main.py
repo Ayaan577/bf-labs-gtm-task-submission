@@ -7,11 +7,13 @@ from pathlib import Path
 
 from src.api_client import fetch_all_studies, fetch_api_version
 from src.config import (
+    ACTIVE_STATUSES,
     CONDITION_QUERY,
     OTHER_ACTIVE_STATUSES,
     PHASE_FILTER_QUERY,
     RECENT_REGISTRY_UPDATE_DAYS,
     SCORE_CAPS,
+    UPCOMING_STATUSES,
     WEIGHTS,
 )
 from src.data_processor import aggregate_by_sponsor, process_studies
@@ -56,6 +58,9 @@ def main() -> None:
         "processing": processing_stats,
         "counts": {
             "qualifying_trials": len(trials),
+            "active_trials": sum(bool(t["is_active"]) for t in trials),
+            "recruiting_trials": sum(bool(t["is_recruiting"]) for t in trials),
+            "upcoming_trials": sum(bool(t["is_upcoming"]) for t in trials),
             "excluded_records_audited": len(excluded_trials),
             "unique_lead_sponsors": len(sponsor_aggregates),
             "industry_sponsors": len(industry_ranking),
@@ -77,11 +82,10 @@ def main() -> None:
             "recent_registry_update": f"min(trials_updated_within_{RECENT_REGISTRY_UPDATE_DAYS}_days / {SCORE_CAPS['recent_registry_update_trials']}, 1) * {WEIGHTS['recent_registry_update']}",
             "sponsor_class_handling": "No flat bonus points awarded for INDUSTRY classification. Sponsor class is used strictly to filter the separate industry-only ranking, with the exact same 0-100 formula applied to both rankings.",
             "recent_registry_update_interpretation": "A data-freshness proxy using a capped count; an update does not prove trial progress or purchase intent.",
-            "active_statuses": [
-                "RECRUITING", "NOT_YET_RECRUITING",
-                "ENROLLING_BY_INVITATION", "ACTIVE_NOT_RECRUITING",
-            ],
+            "active_statuses": sorted(ACTIVE_STATUSES),
             "other_active_statuses": sorted(OTHER_ACTIVE_STATUSES),
+            "upcoming_statuses": sorted(UPCOMING_STATUSES),
+            "upcoming_pipeline_handling": "`NOT_YET_RECRUITING` trials are excluded from active, recruiting and other-active pipeline counts and are reported separately through `upcoming_trial_count`. They remain included in total qualifying-trial volume and registry-update recency, but receive no separate upcoming-pipeline score.",
             "industry_view": "Filter overall sponsor aggregates to lead sponsor class INDUSTRY, then re-rank the subset from 1 using the same scores and tie-breakers.",
             "tie_breaking": "(-research_priority_score, -trial_count, -recruiting_trial_count, -active_trial_count, -latest_update_ordinal, sponsor_name.casefold())",
             "deduplication": "Validate records before deduplication. For duplicate qualifying NCT IDs, retain the record with the newest valid last-update date; ties retain the first record.",
