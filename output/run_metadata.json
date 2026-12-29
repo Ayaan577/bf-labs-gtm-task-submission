@@ -1,0 +1,88 @@
+{
+  "project": "BF Labs Clinical Trial Sponsor Intelligence",
+  "api_endpoint": "https://clinicaltrials.gov/api/v2/studies",
+  "api_version": "2.0.5",
+  "api_data_timestamp": "2026-12-16T10:00:05",
+  "retrieval_date_utc": "2026-12-16T17:41:07.186825+00:00",
+  "scoring_reference_date": "2026-12-16",
+  "query": {
+    "query.cond": "ulcerative colitis",
+    "filter.advanced": "AREA[Phase]PHASE2",
+    "phase_inclusion_rule": "Include records whose phase array contains PHASE2; distinguish combined phases in outputs.",
+    "condition_inclusion_rule": "At least one listed condition must explicitly name ulcerative colitis, including the word-order variation Colitis, Ulcerative."
+  },
+  "fetch": {
+    "api_total_count": 384,
+    "records_retrieved": 384,
+    "pages_retrieved": 1,
+    "page_size": 1000,
+    "query_parameters": {
+      "query.cond": "ulcerative colitis",
+      "filter.advanced": "AREA[Phase]PHASE2",
+      "pageSize": 1000,
+      "countTotal": "true",
+      "format": "json"
+    }
+  },
+  "processing": {
+    "records_received": 384,
+    "rejected_missing_nct_id": 0,
+    "rejected_condition": 25,
+    "rejected_phase": 0,
+    "duplicates_removed": 0,
+    "duplicate_records_replaced_by_newer_update": 0,
+    "qualifying_trials": 359,
+    "trials_with_valid_update_date": 359,
+    "trials_with_missing_or_invalid_update_date": 0,
+    "trials_with_future_update_date": 0,
+    "recent_registry_updates_within_730_days": 138,
+    "audited_titles_mention_ulcerative_colitis": 14
+  },
+  "counts": {
+    "qualifying_trials": 359,
+    "excluded_records_audited": 25,
+    "unique_lead_sponsors": 234,
+    "industry_sponsors": 129,
+    "phase_2_only_trials": 280,
+    "combined_phase_1_2_trials": 44,
+    "combined_phase_2_3_trials": 35,
+    "other_combined_phase_2_trials": 0,
+    "phase_classification_counts": {
+      "Phase 2 only": 280,
+      "Combined Phase 1/2": 44,
+      "Combined Phase 2/3": 35
+    },
+    "audited_titles_mention_ulcerative_colitis": 14
+  },
+  "scoring_methodology": {
+    "type": "Commercial-priority heuristic; not a prediction of buying intent, scientific quality, or clinical success.",
+    "weights": {
+      "trial_volume": 40.0,
+      "active_pipeline": 25.0,
+      "recent_registry_update": 20.0,
+      "commercial_relevance": 15.0
+    },
+    "trial_volume": "min(number_of_qualifying_trials / 4, 1) * 40",
+    "active_pipeline": "(active_qualifying_trials / total_qualifying_trials) * 25",
+    "recent_registry_update": "(trials with registry last-update date within 730 days / total_qualifying_trials) * 20",
+    "recent_registry_update_interpretation": "A data-freshness proxy only; an update does not prove trial progress or purchase intent.",
+    "commercial_relevance": "15 points if lead sponsor classification is INDUSTRY; otherwise 0.",
+    "active_statuses": [
+      "RECRUITING",
+      "NOT_YET_RECRUITING",
+      "ENROLLING_BY_INVITATION",
+      "ACTIVE_NOT_RECRUITING"
+    ],
+    "industry_view": "Filter overall sponsor aggregates to lead sponsor class INDUSTRY, then re-rank the subset from 1 using the same scores and tie-breakers.",
+    "deduplication": "Validate records before deduplication. For duplicate qualifying NCT IDs, retain the record with the newest valid last-update date; ties retain the first record."
+  },
+  "generated_at_utc": "2026-12-16T17:41:07.275737+00:00",
+  "output_files": {
+    "ranked_sponsors": "output/ranked_sponsors.csv",
+    "industry_ranked_sponsors": "output/industry_ranked_sponsors.csv",
+    "qualifying_trials": "output/qualifying_trials.csv",
+    "excluded_trials_audit": "output/excluded_trials_audit.csv",
+    "commercial_summary": "output/commercial_summary.md",
+    "run_metadata": "output/run_metadata.json"
+  }
+}
