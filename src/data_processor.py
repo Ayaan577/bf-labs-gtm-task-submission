@@ -61,9 +61,9 @@ def classify_phase(phases: list[str] | None) -> str:
     phase_set = {str(p).upper().strip() for p in (phases or []) if p}
     if phase_set == {"PHASE2"}:
         return "Phase 2 only"
-    if {"PHASE1", "PHASE2"}.issubset(phase_set):
+    if phase_set == {"PHASE1", "PHASE2"}:
         return "Combined Phase 1/2"
-    if {"PHASE2", "PHASE3"}.issubset(phase_set):
+    if phase_set == {"PHASE2", "PHASE3"}:
         return "Combined Phase 2/3"
 
     labels = {

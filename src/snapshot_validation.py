@@ -268,7 +268,6 @@ def validate_snapshot_files(output_dir: str | Path = "output") -> dict[str, Any]
         report_lines.append(f"- **{status} — {item['name']}:** {item['detail']}")
     confirmed_path = root / "manually_confirmed_uc_trials.csv"
     registry_report_path = root / "registry_validation_report.md"
-    jupyter_report_path = root / "jupyter_execution_report.md"
 
     report_lines.extend(["", "## Manual review and independent registry verification", ""])
     if confirmed_path.is_file() and registry_report_path.is_file():
@@ -287,12 +286,6 @@ def validate_snapshot_files(output_dir: str | Path = "output") -> dict[str, Any]
         report_lines.append(
             "The candidate file contains excluded records whose titles mention ulcerative colitis but whose listed-condition fields did not pass the strict inclusion rule. These are review candidates, not confirmed qualifying trials, and are deliberately excluded from the primary ranking until checked against the source records."
         )
-
-    if jupyter_report_path.is_file():
-        report_lines.extend([
-            "",
-            "Jupyter notebook execution evidence is stored separately in `output/jupyter_execution_report.md` so rerunning the pipeline does not overwrite it.",
-        ])
 
     report_lines.extend([
         "",
@@ -314,8 +307,7 @@ def validate_snapshot_files(output_dir: str | Path = "output") -> dict[str, Any]
         metadata["output_files"]["manually_confirmed_uc_trials"] = "output/manually_confirmed_uc_trials.csv"
     if registry_report_path.is_file():
         metadata["output_files"]["registry_validation_report"] = "output/registry_validation_report.md"
-    if jupyter_report_path.is_file():
-        metadata["output_files"]["jupyter_execution_report"] = "output/jupyter_execution_report.md"
+    metadata["output_files"].pop("jupyter_execution_report", None)
     (root / "run_metadata.json").write_text(
         json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8"
     )

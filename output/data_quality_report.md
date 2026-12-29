@@ -38,6 +38,4 @@ All **14** title-matching excluded records in `output/manual_review_candidates.c
 
 Separately, a **12-record independent registry sample** (covering the top 5 industry sponsors, all 6 sponsor classes, all 3 Phase 2 classifications, diverse statuses, and a multi-condition basket study) was verified field-by-field against `https://clinicaltrials.gov/api/v2/studies/{nctId}` with 0 discrepancies. See `output/registry_validation_report.md`.
 
-Jupyter notebook execution evidence is stored separately in `output/jupyter_execution_report.md` so rerunning the pipeline does not overwrite it.
-
 The automated checks validate file structure, filtering consistency, counts, score arithmetic, and exported-file reconciliation. They do not prove clinical relevance, source-record accuracy, sponsor identity consolidation, or commercial buying intent.

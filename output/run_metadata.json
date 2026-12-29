@@ -3,7 +3,7 @@
   "api_endpoint": "https://clinicaltrials.gov/api/v2/studies",
   "api_version": "2.0.5",
   "api_data_timestamp": "2026-12-28T10:00:05",
-  "retrieval_date_utc": "2026-12-29T08:23:00.999191+00:00",
+  "retrieval_date_utc": "2026-12-29T09:31:41.080252+00:00",
   "scoring_reference_date": "2026-12-29",
   "query": {
     "query.cond": "ulcerative colitis",
@@ -88,7 +88,7 @@
     "tie_breaking": "(-research_priority_score, -trial_count, -recruiting_trial_count, -active_trial_count, -latest_update_ordinal, sponsor_name.casefold())",
     "deduplication": "Validate records before deduplication. For duplicate qualifying NCT IDs, retain the record with the newest valid last-update date; ties retain the first record."
   },
-  "generated_at_utc": "2026-12-29T08:23:01.025401+00:00",
+  "generated_at_utc": "2026-12-29T09:31:41.099750+00:00",
   "output_files": {
     "ranked_sponsors": "output/ranked_sponsors.csv",
     "industry_ranked_sponsors": "output/industry_ranked_sponsors.csv",
@@ -99,8 +99,7 @@
     "run_metadata": "output/run_metadata.json",
     "data_quality_report": "output/data_quality_report.md",
     "manually_confirmed_uc_trials": "output/manually_confirmed_uc_trials.csv",
-    "registry_validation_report": "output/registry_validation_report.md",
-    "jupyter_execution_report": "output/jupyter_execution_report.md"
+    "registry_validation_report": "output/registry_validation_report.md"
   },
   "snapshot_validation": {
     "checks_passed": 15,

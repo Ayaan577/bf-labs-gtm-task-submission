@@ -253,6 +253,26 @@ def test_pagination_raises_on_unexpected_extra_records():
         fetch_all_studies(session=ExtraSession(), page_size=10)
 
 
+@pytest.mark.parametrize("payload", [
+    {"studies": []},
+    {"totalCount": None, "studies": []},
+    {"totalCount": -1, "studies": []},
+    {"totalCount": "1", "studies": [{"id": 1}]},
+    {"totalCount": True, "studies": [{"id": 1}]},
+    {"totalCount": False, "studies": []},
+])
+def test_fetch_rejects_invalid_total_count(payload):
+    class BadTotalSession:
+        def get(self, *args, **kwargs):
+            class R:
+                def raise_for_status(self): pass
+                def json(self): return payload
+            return R()
+
+    with pytest.raises(ValueError, match="non-negative integer"):
+        fetch_all_studies(session=BadTotalSession(), page_size=10)
+
+
 def test_future_date_does_not_gain_recent_points(make_study):
     trials, _, _ = process_studies([
         make_study("NCT00000051", update="2027-01-01")
@@ -383,6 +403,7 @@ def test_score_rejects_inconsistent_pipeline_counts():
 
 def test_phase_classification_other_combined():
     assert classify_phase(["PHASE2", "PHASE4"]) == "Other combined Phase 2 study (Phase 2 + Phase 4)"
+    assert classify_phase(["PHASE1", "PHASE2", "PHASE3"]) == "Other combined Phase 2 study (Phase 1 + Phase 2 + Phase 3)"
 
 
 def test_snapshot_validator_checks_exported_outputs(tmp_path, make_study):
